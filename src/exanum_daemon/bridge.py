@@ -9,9 +9,13 @@ is produced — each `http.response.body` message is one `Chunk`.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from exanum_relay import Body, Chunk, End, Error, Request, Response
+
+log = logging.getLogger(__name__)
 
 Send = Callable[[object], Awaitable[None]]
 
@@ -67,3 +71,32 @@ async def serve(app, frame: Request, send: Send) -> None:
         await send(Error(id=frame.id, reason=f"{type(exc).__name__}: {exc}"))
         return
     await send(End(id=frame.id))
+
+
+@asynccontextmanager
+async def lifespan(app) -> AsyncIterator[None]:
+    """Run *app*'s ASGI lifespan around the block: startup, then shutdown.
+
+    No server runs the app here, so nobody else would send these events — and
+    the platform's app starts its job collector, its pack catalogue and its
+    panels on startup, and stops them on shutdown.
+    """
+    inbox: asyncio.Queue = asyncio.Queue()
+    outbox: asyncio.Queue = asyncio.Queue()
+    scope = {"type": "lifespan", "asgi": {"version": "3.0"}, "state": {}}
+    task = asyncio.create_task(app(scope, inbox.get, outbox.put))
+    await inbox.put({"type": "lifespan.startup"})
+    started = await outbox.get()
+    if started["type"] == "lifespan.startup.failed":
+        await asyncio.gather(task, return_exceptions=True)
+        raise RuntimeError(f"the app failed to start: {started.get('message', '')}")
+    log.info("app started")
+    try:
+        yield
+    finally:
+        await inbox.put({"type": "lifespan.shutdown"})
+        try:
+            await asyncio.wait_for(outbox.get(), 30)
+        finally:
+            await asyncio.gather(task, return_exceptions=True)
+            log.info("app stopped")

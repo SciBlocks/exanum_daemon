@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import logging
 import os
+import signal
 
 import httpx
 
@@ -51,6 +52,13 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     daemon = Daemon(args.server, token_source(args.server, args.token), build_app)
+
+    # SIGTERM (a supervisor, a script's `kill`) stops the daemon like Ctrl-C:
+    # the app's shutdown must run, or the panels it started outlive it.
+    def _terminate(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, _terminate)
     try:
         asyncio.run(daemon.run_forever())
     except KeyboardInterrupt:
