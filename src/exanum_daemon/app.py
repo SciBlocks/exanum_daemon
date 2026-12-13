@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI
 
-from . import __version__
+from . import __version__, state
 
 APP_ENV = "EXANUM_DAEMON_APP"
 
@@ -59,7 +59,13 @@ def platform_app(owner: str) -> Served:
     os.environ["PLATFORM_ROLE"] = "daemon"
     os.environ["PLATFORM_DAEMON_USER"] = owner
     from platform_backend import main
+    from platform_backend.core.config import get_settings
 
+    settings = get_settings()
+    # For `exanum-daemon key set`, typed later in some other shell (state.py).
+    state.write({"owner": owner,
+                 "secrets_root": str(settings.secrets_root),
+                 "execution_root": str(settings.execution_root)})
     return Served(asgi=main.app, run_lifespan=True)
 
 

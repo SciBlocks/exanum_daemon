@@ -10,28 +10,43 @@ The design is `documentation/design/thin-server.md` in
 
 ## Status
 
-Step 1 of the migration: the connection. The daemon connects, stays connected
-(reconnecting with backoff), serves the one user the server names, and answers
-one route, `/daemon/ping`. Your agents move here in step 2.
+Steps 1–3 of the migration. The daemon connects, stays connected
+(reconnecting with backoff), serves the one user the server names, and — with
+exanum's `platform_backend` installed beside it — runs the whole platform for
+that user: the head agent, the packs, the workspace, the HAPS jobs.
 
 ## Try it
 
-With an exanum server running on the `thin-server` branch, in `mock` sign-in:
+From an exanum_core checkout on the `thin-server` branch, with this repository
+cloned beside it:
 
 ```bash
-uv sync
-uv run exanum-daemon connect http://127.0.0.1:8000
+EXANUM_THIN=1 ./scripts/dev.sh
 ```
 
-then, in the browser's session (or with its token):
+starts the thin server on :8000 and this daemon. The browser talks to the
+server only; `/api/daemon/status` says whether your daemon is connected. A
+second daemon of the same user replaces the first, which then stops rather than
+fight for the slot.
+
+## Keys are set here, never in the browser
+
+Behind the relay, everything a browser sends goes through the server. Keys are
+the one thing kept off it, so the daemon refuses a key sent over HTTP, and the
+web pages show the command to type instead:
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/daemon/ping
-# {"pong":true,"daemon":"0.1.0","user":"devuser"}
+exanum-daemon key set haps:<target>                 # a HAPS target's API key or password
+exanum-daemon key set tool:<tool_id>:<ENV_NAME>     # a catalogue tool's API key
+exanum-daemon key list                              # which are set, never their values
+exanum-daemon key unset haps:<target>
 ```
 
-`/daemon/status` says whether your daemon is connected. A second daemon of the
-same user replaces the first, which then stops rather than fight for the slot.
+The value is read from the terminal (`--stdin` to pipe it). It goes into the
+daemon's own store, read at each call: no restart. The command finds that
+store through the state file the daemon writes when it starts
+(`$XDG_STATE_HOME/exanum-daemon/daemon.json`, or `$EXANUM_DAEMON_STATE`), so
+start the daemon once before setting a key.
 
 ## Development
 
