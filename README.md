@@ -10,7 +10,7 @@ The design is `documentation/design/thin-server.md` in
 
 ## Status
 
-Steps 1–3 of the migration. The daemon connects, stays connected
+Steps 1–4 of the migration. The daemon connects, stays connected
 (reconnecting with backoff), serves the one user the server names, and — with
 exanum's `platform_backend` installed beside it — runs the whole platform for
 that user: the head agent, the packs, the workspace, the HAPS jobs.
@@ -28,6 +28,21 @@ starts the thin server on :8000 and this daemon. The browser talks to the
 server only; `/api/daemon/status` says whether your daemon is connected. A
 second daemon of the same user replaces the first, which then stops rather than
 fight for the slot.
+
+## Signing in
+
+Against a server in `mock` mode there is nothing to do: the daemon takes the
+server's development token. Against Keycloak, sign the daemon in once:
+
+```bash
+exanum-daemon login http://127.0.0.1:8000
+```
+
+It prints an address and a short code; approve it in any browser where you
+can sign in, and the daemon keeps a refresh token (`offline_access`, mode 0600,
+in `$XDG_CONFIG_HOME/exanum-daemon/credentials.json`) from which it takes a
+fresh access token at each connection. A daemon started before the sign-in
+waits for it and connects by itself. `exanum-daemon logout <server>` forgets it.
 
 ## Keys are set here, never in the browser
 

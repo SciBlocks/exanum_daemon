@@ -1,5 +1,6 @@
 """`exanum-daemon connect <server>`: connect this machine to an exanum server.
 
+`exanum-daemon login|logout <server>`: its sign-in (device code, Keycloak).
 `exanum-daemon key set|unset|list`: the secrets it uses, set on this machine.
 """
 
@@ -13,6 +14,7 @@ import signal
 
 import httpx
 
+from . import signin
 from .app import build_app
 from .client import Daemon
 
@@ -22,22 +24,26 @@ TOKEN_ENV = "EXANUM_DAEMON_TOKEN"
 def token_source(server: str, explicit: str | None):
     """Where the daemon's bearer token comes from, asked again at each connection.
 
-    An explicit token (`--token`, or $EXANUM_DAEMON_TOKEN) first. Otherwise the
-    server's development token, which a server in `mock` mode hands out; the
-    device-flow sign-in against Keycloak replaces this in step 4.
+    An explicit token (`--token`, or $EXANUM_DAEMON_TOKEN) first. Then the
+    sign-in `exanum-daemon login` stored for this server, traded for a fresh
+    access token each time. Otherwise the server's development token, which a
+    server in `mock` mode hands out.
     """
     async def get() -> str:
         token = explicit or os.environ.get(TOKEN_ENV)
         if token:
             return token
         async with httpx.AsyncClient(timeout=10) as client:
+            token = await signin.access_token(server, client)
+            if token:
+                return token
             r = await client.get(server.rstrip("/") + "/auth/dev-token")
             r.raise_for_status()
             body = r.json()
         if not body.get("token"):
-            raise SystemExit(
-                f"{server} gives no development token (it is not in mock mode): "
-                f"pass --token or set {TOKEN_ENV}.")
+            raise signin.SignInRequired(
+                f"{server} signs in with Keycloak: run `exanum-daemon login {server}` "
+                f"first (or pass --token, or set {TOKEN_ENV})")
         return body["token"]
     return get
 
@@ -51,6 +57,11 @@ def main(argv: list[str] | None = None) -> None:
                                          "else the server's development token)")
     connect.add_argument("-v", "--verbose", action="store_true")
 
+    login = sub.add_parser("login", help="sign this daemon in to a server (device code)")
+    login.add_argument("server")
+    logout = sub.add_parser("logout", help="forget this daemon's sign-in to a server")
+    logout.add_argument("server")
+
     key = sub.add_parser("key", help="set a secret on this machine (never in the browser)")
     key_sub = key.add_subparsers(dest="key_command", required=True)
     key_set = key_sub.add_parser("set", help="haps:<target> or tool:<tool_id>:<ENV_NAME>; "
@@ -62,6 +73,19 @@ def main(argv: list[str] | None = None) -> None:
     key_unset.add_argument("spec")
     key_sub.add_parser("list", help="which keys are set (never their values)")
     args = parser.parse_args(argv)
+
+    if args.command == "login":
+        async def _login():
+            async with httpx.AsyncClient(timeout=15) as client:
+                await signin.device_login(args.server, client)
+        try:
+            asyncio.run(_login())
+        except KeyboardInterrupt:
+            raise SystemExit(130)
+        return
+    if args.command == "logout":
+        print("signed out" if signin.forget(args.server) else "was not signed in")
+        return
 
     if args.command == "key":
         from . import keys
