@@ -1,0 +1,94 @@
+"""The daemon against a stand-in server speaking the frames."""
+
+import asyncio
+
+import httpx
+import websockets
+from exanum_relay import Body, Chunk, End, Error, Hello, Request, Response, decode, encode
+
+from exanum_daemon.app import build_app
+from exanum_daemon.client import REPLACED, Daemon, ws_url
+
+
+async def _token() -> str:
+    return "t"
+
+
+async def _collect(ws, rid):
+    frames = []
+    while True:
+        f = decode(await asyncio.wait_for(ws.recv(), 5))
+        if getattr(f, "id", None) == rid:
+            frames.append(f)
+            if isinstance(f, (End, Error)):
+                return frames
+
+
+def test_the_websocket_address_follows_the_server_s_scheme():
+    assert ws_url("http://h:8000") == "ws://h:8000/daemon/connect"
+    assert ws_url("https://exanum.example.org/") == "wss://exanum.example.org/daemon/connect"
+
+
+async def test_it_serves_its_owner_refuses_others_and_stops_when_replaced():
+    results = {}
+    headers = {}
+
+    async def server(ws):
+        headers["auth"] = ws.request.headers.get("Authorization")
+        await ws.send(encode(Hello(user="alice")))
+        await ws.send(encode(Request(id="1", user="alice", method="GET", path="/daemon/ping")))
+        results["mine"] = await _collect(ws, "1")
+        await ws.send(encode(Request(id="2", user="bob", method="GET", path="/daemon/ping")))
+        results["other"] = await _collect(ws, "2")
+        await ws.close(code=REPLACED, reason="replaced")
+
+    async with websockets.serve(server, "127.0.0.1", 0) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        daemon = Daemon(f"http://127.0.0.1:{port}", _token, build_app, min_backoff=0.05)
+        await asyncio.wait_for(daemon.run_forever(), 10)   # returns: replaced
+
+    assert headers["auth"] == "Bearer t"
+    response, *chunks, end = results["mine"]
+    assert isinstance(response, Response) and response.status == 200
+    assert b'"user":"alice"' in b"".join(c.body.raw() for c in chunks)
+    assert isinstance(end, End)
+    (refusal,) = results["other"]
+    assert isinstance(refusal, Error) and "serves alice" in refusal.reason
+
+
+async def test_it_reconnects_after_a_drop():
+    connections = []
+
+    async def server(ws):
+        connections.append(ws)
+        await ws.send(encode(Hello(user="alice")))
+        if len(connections) == 1:
+            await ws.close()                     # an ordinary drop
+            return
+        await ws.close(code=REPLACED)            # second time: end the test
+
+    async with websockets.serve(server, "127.0.0.1", 0) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        daemon = Daemon(f"http://127.0.0.1:{port}", _token, build_app, min_backoff=0.05)
+        await asyncio.wait_for(daemon.run_forever(), 10)
+    assert len(connections) == 2
+
+
+async def test_a_server_down_while_fetching_the_token_is_retried():
+    attempts = []
+
+    async def flaky_token() -> str:
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise httpx.ConnectError("All connection attempts failed")
+        return "t"
+
+    async def server(ws):
+        await ws.send(encode(Hello(user="alice")))
+        await ws.close(code=REPLACED)
+
+    async with websockets.serve(server, "127.0.0.1", 0) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        daemon = Daemon(f"http://127.0.0.1:{port}", flaky_token, build_app, min_backoff=0.05)
+        await asyncio.wait_for(daemon.run_forever(), 10)
+    assert len(attempts) == 2

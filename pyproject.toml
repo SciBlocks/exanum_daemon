@@ -1,0 +1,39 @@
+[project]
+name = "exanum-daemon"
+version = "0.1.0"
+description = "The exanum daemon: runs your agents, packs and files on your machine, and connects them to an exanum server"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+dependencies = [
+    # The frames the daemon and the server exchange (exanum_core/relay-protocol).
+    "exanum-relay",
+    "websockets>=14",
+    "httpx>=0.27",
+    # The daemon answers the relayed requests from an ASGI app it runs in
+    # process; step 2 of the migration puts today's platform backend there.
+    "fastapi>=0.115",
+]
+
+[project.scripts]
+exanum-daemon = "exanum_daemon.cli:main"
+
+[tool.uv.sources]
+# Pinned to a commit of the `thin-server` work in exanum_core; becomes a tag
+# once that branch publishes one.
+exanum-relay = { git = "https://github.com/SciBlocks/exanum_core.git", subdirectory = "relay-protocol", rev = "679936c57d78545f9f8eb22d7a0a56726156c021" }
+
+[dependency-groups]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.24"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/exanum_daemon"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
