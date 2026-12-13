@@ -1,4 +1,7 @@
-"""`exanum-daemon connect <server>`: connect this machine to an exanum server."""
+"""`exanum-daemon connect <server>`: connect this machine to an exanum server.
+
+`exanum-daemon key set|unset|list`: the secrets it uses, set on this machine.
+"""
 
 from __future__ import annotations
 
@@ -47,7 +50,26 @@ def main(argv: list[str] | None = None) -> None:
     connect.add_argument("--token", help=f"bearer token (default: ${TOKEN_ENV}, "
                                          "else the server's development token)")
     connect.add_argument("-v", "--verbose", action="store_true")
+
+    key = sub.add_parser("key", help="set a secret on this machine (never in the browser)")
+    key_sub = key.add_subparsers(dest="key_command", required=True)
+    key_set = key_sub.add_parser("set", help="haps:<target> or tool:<tool_id>:<ENV_NAME>; "
+                                             "the value is read from the terminal")
+    key_set.add_argument("spec")
+    key_set.add_argument("--stdin", action="store_true",
+                         help="read the value from standard input (one line)")
+    key_unset = key_sub.add_parser("unset", help="remove a secret")
+    key_unset.add_argument("spec")
+    key_sub.add_parser("list", help="which keys are set (never their values)")
     args = parser.parse_args(argv)
+
+    if args.command == "key":
+        from . import keys
+        if args.key_command == "set":
+            raise SystemExit(keys.set_(args.spec, args.stdin))
+        if args.key_command == "unset":
+            raise SystemExit(keys.unset(args.spec))
+        raise SystemExit(keys.list_())
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
