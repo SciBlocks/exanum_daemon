@@ -16,13 +16,14 @@ import asyncio
 import logging
 import random
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 
 import httpx
 import websockets
 from exanum_relay import Cancel, Error, Hello, Request, decode, encode
 from pydantic import ValidationError
 
-from .bridge import serve
+from .bridge import lifespan, serve
 
 log = logging.getLogger(__name__)
 
@@ -56,11 +57,30 @@ class Daemon:
         self.min_backoff = min_backoff
         self.max_backoff = max_backoff
         self.owner: str | None = None
+        #: The app, built once for the owner and kept across reconnections: a
+        #: dropped socket must not restart the agents, the collector, the panels.
+        self._app = None
+        self._stack = AsyncExitStack()
         #: Set while a connection is up and greeted; for callers and tests.
         self.connected = asyncio.Event()
 
     async def run_forever(self) -> None:
         """Connect, serve, and reconnect after a drop — until replaced."""
+        async with self._stack:                 # the app's lifespan ends with the daemon
+            await self._loop()
+
+    async def _app_for(self, owner: str):
+        if self._app is None:
+            served = self.app_factory(owner)
+            asgi = getattr(served, "asgi", served)
+            if getattr(served, "run_lifespan", False):
+                await self._stack.enter_async_context(lifespan(asgi))
+            self._app = asgi
+        elif owner != self.owner:
+            raise Replaced()                    # a daemon serves one user, for life
+        return self._app
+
+    async def _loop(self) -> None:
         delay = self.min_backoff
         while True:
             try:
@@ -90,8 +110,8 @@ class Daemon:
             hello = decode(await ws.recv())
             if not isinstance(hello, Hello):
                 raise websockets.InvalidMessage(f"expected hello, got {hello.type}")
+            app = await self._app_for(hello.user)
             self.owner = hello.user
-            app = self.app_factory(hello.user)
             log.info("connected to %s as %s", self.url, hello.user)
             self.connected.set()
             await self._serve(ws, app)

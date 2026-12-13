@@ -6,7 +6,7 @@ import httpx
 import websockets
 from exanum_relay import Body, Chunk, End, Error, Hello, Request, Response, decode, encode
 
-from exanum_daemon.app import build_app
+from exanum_daemon.app import ping_app as build_app
 from exanum_daemon.client import REPLACED, Daemon, ws_url
 
 
@@ -92,3 +92,37 @@ async def test_a_server_down_while_fetching_the_token_is_retried():
         daemon = Daemon(f"http://127.0.0.1:{port}", flaky_token, build_app, min_backoff=0.05)
         await asyncio.wait_for(daemon.run_forever(), 10)
     assert len(attempts) == 2
+
+
+async def test_the_app_and_its_lifespan_outlive_a_reconnection():
+    from contextlib import asynccontextmanager
+
+    from fastapi import FastAPI
+
+    from exanum_daemon.app import Served
+
+    events, built, connections = [], [], []
+
+    @asynccontextmanager
+    async def life(app):
+        events.append("startup")
+        yield
+        events.append("shutdown")
+
+    def factory(owner):
+        built.append(owner)
+        return Served(asgi=FastAPI(lifespan=life), run_lifespan=True)
+
+    async def server(ws):
+        connections.append(ws)
+        await ws.send(encode(Hello(user="alice")))
+        await ws.close(code=1000 if len(connections) == 1 else REPLACED)
+
+    async with websockets.serve(server, "127.0.0.1", 0) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        daemon = Daemon(f"http://127.0.0.1:{port}", _token, factory, min_backoff=0.05)
+        await asyncio.wait_for(daemon.run_forever(), 10)
+
+    assert len(connections) == 2
+    assert built == ["alice"], "rebuilt on reconnection: the agents would restart"
+    assert events == ["startup", "shutdown"]
