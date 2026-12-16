@@ -151,3 +151,45 @@ async def test_a_daemon_not_yet_signed_in_waits_for_the_sign_in():
         await asyncio.wait_for(daemon.run_forever(), 10)
 
     assert len(attempts) == 3 and len(connections) == 1
+
+
+async def test_a_socket_reaches_the_app_and_one_for_somebody_else_is_refused():
+    from exanum_relay import WsAccept, WsClose, WsData, WsOpen
+    from fastapi import FastAPI, WebSocket
+
+    app = FastAPI()
+
+    @app.websocket("/pty/s1")
+    async def pty(socket: WebSocket):
+        await socket.accept()
+        while True:
+            text = await socket.receive_text()
+            await socket.send_text(f"echo {text}")
+
+    seen: dict = {}
+
+    async def next_for(ws, sid):
+        while True:
+            f = decode(await asyncio.wait_for(ws.recv(), 5))
+            if getattr(f, "id", None) == sid:
+                return f
+
+    async def server(ws):
+        await ws.send(encode(Hello(user="alice")))
+        await ws.send(encode(WsOpen(id="s1", user="alice", path="/pty/s1")))
+        seen["accept"] = await next_for(ws, "s1")
+        await ws.send(encode(WsData(id="s1", text="ls")))
+        seen["data"] = await next_for(ws, "s1")
+        await ws.send(encode(WsOpen(id="s2", user="bob", path="/pty/s1")))
+        seen["refusal"] = await next_for(ws, "s2")
+        await ws.send(encode(WsClose(id="s1")))
+        await ws.close(code=REPLACED, reason="replaced")
+
+    async with websockets.serve(server, "127.0.0.1", 0) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        daemon = Daemon(f"http://127.0.0.1:{port}", _token, lambda owner: app, min_backoff=0.05)
+        await asyncio.wait_for(daemon.run_forever(), 10)
+
+    assert isinstance(seen["accept"], WsAccept)
+    assert seen["data"] == WsData(id="s1", text="echo ls")
+    assert isinstance(seen["refusal"], WsClose) and "serves alice" in seen["refusal"].reason

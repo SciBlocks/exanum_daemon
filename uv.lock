@@ -70,7 +70,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "exanum-relay", git = "https://github.com/SciBlocks/exanum_core.git?subdirectory=relay-protocol&rev=679936c57d78545f9f8eb22d7a0a56726156c021" },
+    { name = "exanum-relay", git = "https://github.com/SciBlocks/exanum_core.git?subdirectory=relay-protocol&rev=26633e784115db9d0d557a6d9cace8cfe1577412" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "websockets", specifier = ">=14" },
@@ -84,8 +84,8 @@ dev = [
 
 [[package]]
 name = "exanum-relay"
-version = "0.1.0"
-source = { git = "https://github.com/SciBlocks/exanum_core.git?subdirectory=relay-protocol&rev=679936c57d78545f9f8eb22d7a0a56726156c021#679936c57d78545f9f8eb22d7a0a56726156c021" }
+version = "0.2.0"
+source = { git = "https://github.com/SciBlocks/exanum_core.git?subdirectory=relay-protocol&rev=26633e784115db9d0d557a6d9cace8cfe1577412#26633e784115db9d0d557a6d9cace8cfe1577412" }
 dependencies = [
     { name = "pydantic" },
 ]
