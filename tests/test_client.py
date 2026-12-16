@@ -4,10 +4,11 @@ import asyncio
 
 import httpx
 import websockets
-from exanum_relay import Body, Chunk, End, Error, Hello, Request, Response, decode, encode
+from exanum_relay import (Body, Chunk, End, Error, Hello, Renew, Renewed, Request, Response,
+                          Waiting, decode, encode)
 
 from exanum_daemon.app import ping_app as build_app
-from exanum_daemon.client import REPLACED, Daemon, ws_url
+from exanum_daemon.client import REFUSED, REPLACED, Daemon, ws_url
 
 
 async def _token() -> str:
@@ -193,3 +194,84 @@ async def test_a_socket_reaches_the_app_and_one_for_somebody_else_is_refused():
     assert isinstance(seen["accept"], WsAccept)
     assert seen["data"] == WsData(id="s1", text="echo ls")
     assert isinstance(seen["refusal"], WsClose) and "serves alice" in seen["refusal"].reason
+
+
+# ── Who may hold the link (exanum_core documentation/security, R11) ──────────
+
+
+async def test_it_says_which_installation_and_host_it_is():
+    from exanum_daemon import signin
+    seen = {}
+
+    async def server(ws):
+        seen["id"] = ws.request.headers.get("X-Exanum-Daemon-Id")
+        seen["host"] = ws.request.headers.get("X-Exanum-Daemon-Host")
+        await ws.send(encode(Hello(user="alice")))
+        await ws.close(code=REPLACED)
+
+    async with websockets.serve(server, "127.0.0.1", 0) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        daemon = Daemon(f"http://127.0.0.1:{port}", _token, build_app, host="lab-42")
+        await asyncio.wait_for(daemon.run_forever(), 10)
+    first = signin.installation_id()
+    assert seen["id"] == first == signin.installation_id()   # kept
+    assert seen["host"] == "lab-42"
+    path = signin.credentials_path().parent / "installation"
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+async def test_it_waits_to_be_accepted_then_serves():
+    results = {}
+
+    async def server(ws):
+        await ws.send(encode(Waiting(reason="another daemon", holder="laptop (1.2.3.4)")))
+        await asyncio.sleep(0.3)                # the user thinks it over
+        await ws.send(encode(Hello(user="alice")))
+        await ws.send(encode(Request(id="1", user="alice", method="GET", path="/daemon/ping")))
+        results["mine"] = await _collect(ws, "1")
+        await ws.close(code=REPLACED)
+
+    async with websockets.serve(server, "127.0.0.1", 0) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        daemon = Daemon(f"http://127.0.0.1:{port}", _token, build_app, installation="i")
+        await asyncio.wait_for(daemon.run_forever(), 10)
+    assert isinstance(results["mine"][0], Response) and results["mine"][0].status == 200
+
+
+async def test_a_daemon_refused_by_the_user_stops():
+    connections = []
+
+    async def server(ws):
+        connections.append(ws)
+        await ws.send(encode(Waiting(reason="another daemon")))
+        await ws.close(code=REFUSED, reason="refused by the user")
+
+    async with websockets.serve(server, "127.0.0.1", 0) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        daemon = Daemon(f"http://127.0.0.1:{port}", _token, build_app,
+                        installation="i", min_backoff=0.05)
+        await asyncio.wait_for(daemon.run_forever(), 10)   # returns: no reconnection
+    assert len(connections) == 1
+
+
+async def test_it_renews_its_token_before_it_expires():
+    issued = []
+    renewals = []
+
+    async def token() -> str:
+        issued.append(f"t{len(issued)}")
+        return issued[-1]
+
+    async def server(ws):
+        await ws.send(encode(Hello(user="alice", expires_in=2)))
+        frame = decode(await asyncio.wait_for(ws.recv(), 5))
+        renewals.append(frame)
+        await ws.send(encode(Renewed(expires_in=None)))
+        await ws.close(code=REPLACED)
+
+    async with websockets.serve(server, "127.0.0.1", 0) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        daemon = Daemon(f"http://127.0.0.1:{port}", token, build_app, installation="i")
+        await asyncio.wait_for(daemon.run_forever(), 10)
+    (renewal,) = renewals
+    assert isinstance(renewal, Renew) and renewal.token == "t1"   # a FRESH token

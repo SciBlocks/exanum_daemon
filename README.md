@@ -33,9 +33,19 @@ EXANUM_THIN=1 ./scripts/dev.sh
 ```
 
 starts the thin server on :8000 and this daemon. The browser talks to the
-server only; `/api/daemon/status` says whether your daemon is connected. A
-second daemon of the same user replaces the first, which then stops rather than
-fight for the slot.
+server only; `/api/daemon/status` says whether your daemon is connected.
+
+One daemon serves a user at a time, and it does not get there just by
+connecting last (exanum_core, `documentation/security/architecture.md`, R11):
+
+- the server takes only a token issued to the daemon's client, and the link
+  lasts as long as that token — the daemon hands it a fresh one at three
+  quarters of its life;
+- a restart of the same installation (the id in
+  `~/.config/exanum-daemon/installation`) takes its place back at once;
+- a daemon from another installation **waits**: its log says so, and the page
+  shows it beside the connected one with *Accept* and *Refuse*. Accepted, it
+  takes over and the other one stops; refused, it stops.
 
 ## Signing in
 

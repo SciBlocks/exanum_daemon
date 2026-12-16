@@ -19,6 +19,7 @@ import asyncio
 import base64
 import json
 import os
+import secrets
 from pathlib import Path
 
 import httpx
@@ -36,6 +37,31 @@ def credentials_path() -> Path:
         return Path(explicit)
     base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
     return Path(base) / "exanum-daemon" / "credentials.json"
+
+
+def installation_id() -> str:
+    """This installation's id, drawn once and kept beside the credentials (0600).
+
+    The server uses it to tell a RESTART of this daemon (same id: it replaces
+    its previous link at once) from another machine signed in as the same user
+    (another id: it waits until the user accepts it in the page). It proves
+    nothing about the machine — whoever can read the refresh token next to it
+    can read it too — it only spares the user a question at every restart.
+    """
+    path = credentials_path().parent / "installation"
+    try:
+        value = path.read_text().strip()
+        if value:
+            return value
+    except FileNotFoundError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    value = secrets.token_hex(16)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(value + "\n")
+    return value
 
 
 def _key(server: str) -> str:

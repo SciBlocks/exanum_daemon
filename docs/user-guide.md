@@ -102,7 +102,10 @@ The platform is replaced; your data, your configuration and your keys are not.
 | the log says "run `exanum-daemon login`" | the server uses Keycloak and this machine is not signed in |
 | the agent answers nothing | the model's key: `env` for the service, your shell for `run` |
 | the Terminal page shows `[session ended]` | Docker, and the terminal image: `docker image inspect bigdft-platform-user:0.1` |
-| "another daemon of … connected: this one stops" | you started a second daemon for the same account; the newest one wins |
+| "connected … but not admitted" | another installation of your account holds the link: accept this daemon in the page (the banner under the header), or stop the other one |
+| "another daemon of … connected: this one stops" | you accepted another daemon in the page |
+| "refused from the page" | somebody refused this daemon in the page. If it was not you, end your daemon's sessions in your account page and sign in again |
+| the page shows a daemon you do not recognise | somebody holds your daemon's sign-in: end your daemon's sessions in your account page, then `exanum-daemon logout` and `login` on your machine |
 
 ## Remove
 

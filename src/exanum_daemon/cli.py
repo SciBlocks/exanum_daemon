@@ -42,7 +42,9 @@ def token_source(server: str, explicit: str | None):
             token = await signin.access_token(server, client)
             if token:
                 return token
-            r = await client.get(server.rstrip("/") + "/auth/dev-token")
+            # A daemon's token: the relay refuses the page's (R11).
+            r = await client.get(server.rstrip("/") + "/auth/dev-token",
+                                 params={"client": "daemon"})
             r.raise_for_status()
             body = r.json()
         if not body.get("token"):
