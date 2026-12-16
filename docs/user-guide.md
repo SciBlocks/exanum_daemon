@@ -1,17 +1,14 @@
 # Running your exanum daemon
 
 An exanum server gives you the web page and your identity. Everything that is
-yours — your conversations, your files, your packs, your keys, your jobs, the
-terminals — runs on **your** machine, in this daemon. The daemon connects out
+yours — your conversations, your files, your packs, your keys, your jobs —
+runs on **your** machine, in this daemon. The daemon connects out
 to the server; nothing has to be opened on your machine.
 
 ## What you need
 
 - Linux with systemd (for the background service; a terminal run works anywhere)
 - [uv](https://docs.astral.sh/uv/) and git
-- Node.js 20 or later (it runs the terminals' gateway)
-- Docker, for the Terminal page and the web environments (JupyterLab). Without
-  it everything else works.
 - A few gigabytes of disk for the platform's environment
 - The address of your exanum server, and an API key for your model
 
@@ -22,8 +19,7 @@ uvx --from git+https://github.com/SciBlocks/exanum_daemon@thin-server \
     exanum-daemon setup --server https://exanum.example.org
 ```
 
-This fetches the platform, installs it, builds the terminal image if Docker is
-there and the image is not, and puts the `exanum-daemon` command in
+This fetches the platform, installs it, and puts the `exanum-daemon` command in
 `~/.local/bin`. It takes a few minutes the first time. Make sure `~/.local/bin`
 is on your `PATH`.
 
@@ -101,7 +97,6 @@ The platform is replaced; your data, your configuration and your keys are not.
 | the page says your daemon is not connected | `journalctl --user -u exanum-daemon -f`; `systemctl --user status exanum-daemon` |
 | the log says "run `exanum-daemon login`" | the server uses Keycloak and this machine is not signed in |
 | the agent answers nothing | the model's key: `env` for the service, your shell for `run` |
-| the Terminal page shows `[session ended]` | Docker, and the terminal image: `docker image inspect bigdft-platform-user:0.1` |
 | "connected … but not admitted" | another installation of your account holds the link: accept this daemon in the page (the banner under the header), or stop the other one |
 | "another daemon of … connected: this one stops" | you accepted another daemon in the page |
 | "refused from the page" | somebody refused this daemon in the page. If it was not you, end your daemon's sessions in your account page and sign in again |

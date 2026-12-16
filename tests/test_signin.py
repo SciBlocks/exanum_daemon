@@ -105,3 +105,53 @@ def test_logout_forgets_one_server():
     assert signin.forget(SERVER + "/") is True
     assert signin.forget(SERVER) is False
     assert signin.stored("http://other") == {"refresh_token": "y"}
+
+
+async def test_concurrent_callers_share_one_exchange(creds):
+    """With rotation a refresh token works once: two exchanges would spend it twice."""
+    import asyncio
+    kc = FakeKeycloak(pending=0)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(kc)) as client:
+        await signin.device_login(SERVER, client, say=lambda _: None, sleep=_no_sleep)
+        first, second = await asyncio.gather(signin.access_token(SERVER, client),
+                                             signin.access_token(SERVER, client))
+    assert first == second == "at-1" and kc.refreshes == 1
+    assert signin.stored(SERVER)["refresh_token"] == "rt-2"
+
+
+async def test_a_cancelled_caller_does_not_lose_the_rotated_token(creds):
+    import asyncio
+    kc = FakeKeycloak(pending=0)
+    released = asyncio.Event()
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        if "refresh_token" in request.content.decode():
+            await released.wait()               # Keycloak answers after the caller left
+        return kc(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(slow)) as client:
+        await signin.device_login(SERVER, client, say=lambda _: None, sleep=_no_sleep)
+        caller = asyncio.create_task(signin.access_token(SERVER, client))
+        await asyncio.sleep(0.05)
+        caller.cancel()
+        released.set()
+        await signin._in_flight[signin._key(SERVER)]
+    assert signin.stored(SERVER)["refresh_token"] == "rt-2", "the rotated token was lost"
+
+
+async def test_revoke_ends_the_sign_in_at_keycloak(creds):
+    seen = []
+    kc = FakeKeycloak(pending=0)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url).endswith("/revoke"):
+            seen.append(dict(httpx.QueryParams(request.content.decode())))
+            return httpx.Response(200)
+        return kc(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await signin.device_login(SERVER, client, say=lambda _: None, sleep=_no_sleep)
+        assert await signin.revoke(SERVER, client) is True
+        assert await signin.revoke("http://never-signed-in", client) is False
+    assert seen == [{"client_id": "exanum-daemon", "token": "rt-1",
+                     "token_type_hint": "refresh_token"}]

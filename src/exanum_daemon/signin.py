@@ -162,16 +162,49 @@ async def device_login(server: str, client: httpx.AsyncClient, say=None,
     return record
 
 
-async def access_token(server: str, client: httpx.AsyncClient) -> str | None:
-    """A fresh access token from the stored sign-in, or None if there is none."""
-    record = stored(server)
-    if record is None:
+#: The exchange in flight, per server. With rotation, a refresh token works
+#: ONCE: two exchanges at a time (a renewal racing a reconnection) would spend
+#: it twice, and Keycloak then revokes the whole sign-in.
+_in_flight: dict[str, asyncio.Task] = {}
+
+
+async def access_token(server: str, client: httpx.AsyncClient | None = None) -> str | None:
+    """A fresh access token from the stored sign-in, or None if there is none.
+
+    One exchange at a time per server, and it runs to its end even if the
+    caller is cancelled: a rotated refresh token that came back and was not
+    written down is a sign-in lost. Without *client*, the exchange uses its own,
+    so that a caller leaving does not close it under the exchange's feet.
+    """
+    if stored(server) is None:
         return None
+    task = _in_flight.get(_key(server))
+    if task is None or task.done():
+        task = asyncio.ensure_future(_exchange(server, client))
+        # Read even when every caller left: its error is then nobody's to raise.
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
+        _in_flight[_key(server)] = task
+    try:
+        return await asyncio.shield(task)
+    except _Invalid as exc:
+        raise SignInRequired(str(exc)) from None
+
+
+class _Invalid(Exception):
+    """SignInRequired is a SystemExit, which asyncio will not keep in a task: it
+    escapes to the event loop. The exchange raises this, and the caller converts."""
+
+
+async def _exchange(server: str, client: httpx.AsyncClient | None) -> str:
+    if client is None:
+        async with httpx.AsyncClient(timeout=15) as own:
+            return await _exchange(server, own)
+    record = stored(server)
     r = await client.post(_endpoint(record["issuer"], "token"), data={
         "grant_type": "refresh_token", "client_id": record["client_id"],
         "refresh_token": record["refresh_token"]})
     if r.status_code in (400, 401):
-        raise SignInRequired(f"the sign-in for {server} is no longer valid "
+        raise _Invalid(f"the sign-in for {server} is no longer valid "
                              f"({r.json().get('error', r.status_code)}): run "
                              f"`exanum-daemon login {server}` again")
     r.raise_for_status()
@@ -181,3 +214,22 @@ async def access_token(server: str, client: httpx.AsyncClient) -> str | None:
         data[_key(server)] = {**record, "refresh_token": body["refresh_token"]}
         _save_all(data)
     return body["access_token"]
+
+
+async def revoke(server: str, client: httpx.AsyncClient | None = None) -> bool:
+    """End the sign-in AT KEYCLOAK (RFC 7009), not only here. False: none stored.
+
+    Forgetting the local copy alone leaves a refresh token that still works for
+    whoever has another copy — the very case where a user signs out on purpose.
+    """
+    record = stored(server)
+    if record is None:
+        return False
+    if client is None:
+        async with httpx.AsyncClient(timeout=15) as own:
+            return await revoke(server, own)
+    r = await client.post(_endpoint(record["issuer"], "revoke"), data={
+        "client_id": record["client_id"], "token": record["refresh_token"],
+        "token_type_hint": "refresh_token"})
+    r.raise_for_status()
+    return True
