@@ -8,12 +8,20 @@ browser. Nothing of yours — a key, a pack, a file — is kept on the server.
 The design is `documentation/design/thin-server.md` in
 [exanum_core](https://github.com/SciBlocks/exanum_core) (branch `thin-server`).
 
+## Install it on your machine
+
+`exanum-daemon setup`, then `exanum-daemon service install`: see
+[docs/user-guide.md](docs/user-guide.md), written for the person running the
+daemon rather than for its developers.
+
 ## Status
 
-Steps 1–4 of the migration. The daemon connects, stays connected
+Steps 1–6 of the migration. The daemon connects, stays connected
 (reconnecting with backoff), serves the one user the server names, and — with
 exanum's `platform_backend` installed beside it — runs the whole platform for
-that user: the head agent, the packs, the workspace, the HAPS jobs.
+that user: the head agent, the packs, the workspace, the HAPS jobs, the
+terminals. Installed with `setup`, it also starts docker-ctrl and the
+terminals' gateway itself, and runs as a systemd user service.
 
 ## Try it
 
