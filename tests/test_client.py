@@ -126,3 +126,28 @@ async def test_the_app_and_its_lifespan_outlive_a_reconnection():
     assert len(connections) == 2
     assert built == ["alice"], "rebuilt on reconnection: the agents would restart"
     assert events == ["startup", "shutdown"]
+
+
+async def test_a_daemon_not_yet_signed_in_waits_for_the_sign_in():
+    from exanum_daemon.signin import SignInRequired
+
+    attempts, connections = [], []
+
+    async def token():
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise SignInRequired("run `exanum-daemon login …` first")
+        return "t"
+
+    async def server(ws):
+        connections.append(ws)
+        await ws.send(encode(Hello(user="alice")))
+        await ws.close(code=REPLACED)
+
+    async with websockets.serve(server, "127.0.0.1", 0) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        daemon = Daemon(f"http://127.0.0.1:{port}", token, build_app,
+                        min_backoff=0.01, max_backoff=0.05)
+        await asyncio.wait_for(daemon.run_forever(), 10)
+
+    assert len(attempts) == 3 and len(connections) == 1

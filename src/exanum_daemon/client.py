@@ -24,6 +24,7 @@ from exanum_relay import Cancel, Error, Hello, Request, decode, encode
 from pydantic import ValidationError
 
 from .bridge import lifespan, serve
+from .signin import SignInRequired
 
 log = logging.getLogger(__name__)
 
@@ -90,6 +91,13 @@ class Daemon:
                 log.warning("another daemon of %s connected to %s: this one stops",
                             self.owner, self.url)
                 return
+            except SignInRequired as exc:
+                # Not a reason to stop: the user signs in from another terminal
+                # (`exanum-daemon login`), and the next attempt finds it.
+                log.warning("%s — retrying in %.0f s", exc, self.max_backoff)
+                self.connected.clear()
+                await asyncio.sleep(self.max_backoff)
+                continue
             except (OSError, websockets.WebSocketException, httpx.HTTPError) as exc:
                 # httpx: the token is fetched from the same server, so a server
                 # that is down fails there first — measured, the daemon died on
