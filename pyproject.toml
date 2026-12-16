@@ -21,7 +21,7 @@ exanum-daemon = "exanum_daemon.cli:main"
 [tool.uv.sources]
 # Pinned to a commit of the `thin-server` work in exanum_core; becomes a tag
 # once that branch publishes one.
-exanum-relay = { git = "https://github.com/SciBlocks/exanum_core.git", subdirectory = "relay-protocol", rev = "26633e784115db9d0d557a6d9cace8cfe1577412" }
+exanum-relay = { git = "https://github.com/SciBlocks/exanum_core.git", subdirectory = "relay-protocol", rev = "d0ae50adc9f64602479d6ba534c9ff306a532f8e" }
 
 [dependency-groups]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.24"]
