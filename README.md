@@ -44,6 +44,17 @@ in `$XDG_CONFIG_HOME/exanum-daemon/credentials.json`) from which it takes a
 fresh access token at each connection. A daemon started before the sign-in
 waits for it and connects by itself. `exanum-daemon logout <server>` forgets it.
 
+## Terminals and web environments
+
+The Terminal page's shells and the web environments (JupyterLab) run in
+containers on this machine, behind docker-ctrl and gateway-node. Their
+WebSockets reach this daemon through the server like any request, and the
+daemon opens the real connection to the local gateway. The browser's token
+stays on the server: the daemon proves itself to its gateway with a secret the
+two share (`PLATFORM_GATEWAY_LOCAL_SECRET` here, `GATEWAY_LOCAL_SECRET` for the
+gateway), which `scripts/dev.sh` draws at each start. Without it, terminals and
+web environments are refused; everything else works.
+
 ## Keys are set here, never in the browser
 
 Behind the relay, everything a browser sends goes through the server. Keys are
