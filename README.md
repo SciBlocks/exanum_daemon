@@ -19,9 +19,8 @@ daemon rather than for its developers.
 Steps 1–6 of the migration. The daemon connects, stays connected
 (reconnecting with backoff), serves the one user the server names, and — with
 exanum's `platform_backend` installed beside it — runs the whole platform for
-that user: the head agent, the packs, the workspace, the HAPS jobs, the
-terminals. Installed with `setup`, it also starts docker-ctrl and the
-terminals' gateway itself, and runs as a systemd user service.
+that user: the head agent, the packs, the workspace, the HAPS jobs. Installed
+with `setup`, it runs as a systemd user service.
 
 ## Try it
 
@@ -60,18 +59,24 @@ It prints an address and a short code; approve it in any browser where you
 can sign in, and the daemon keeps a refresh token (`offline_access`, mode 0600,
 in `$XDG_CONFIG_HOME/exanum-daemon/credentials.json`) from which it takes a
 fresh access token at each connection. A daemon started before the sign-in
-waits for it and connects by itself. `exanum-daemon logout <server>` forgets it.
+waits for it and connects by itself.
 
-## Terminals and web environments
+`exanum-daemon logout <server>` revokes the sign-in AT KEYCLOAK, then forgets
+it here: a copy of the refresh token taken elsewhere stops working too. If
+Keycloak cannot be reached the local copy is forgotten anyway, and the command
+says so.
 
-The Terminal page's shells and the web environments (JupyterLab) run in
-containers on this machine, behind docker-ctrl and gateway-node. Their
-WebSockets reach this daemon through the server like any request, and the
-daemon opens the real connection to the local gateway. The browser's token
-stays on the server: the daemon proves itself to its gateway with a secret the
-two share (`PLATFORM_GATEWAY_LOCAL_SECRET` here, `GATEWAY_LOCAL_SECRET` for the
-gateway), which `scripts/dev.sh` draws at each start. Without it, terminals and
-web environments are refused; everything else works.
+With Keycloak's refresh-token rotation (exanum_core `infra/keycloak`), a
+refresh token works once. The daemon therefore runs one exchange at a time, and
+lets it finish even when the connection that asked for it is gone: a rotated
+token received and not written down would be a sign-in lost.
+
+## No terminals, no containers
+
+The Terminal page, JupyterLab and docker-ctrl were removed from the platform on
+this branch (exanum_core, documentation/security/remaining-work.md): the
+daemon needs neither Node.js nor Docker. The relay protocol still knows the
+`ws-*` frames, and this daemon still answers them, but the server opens none.
 
 ## Keys are set here, never in the browser
 

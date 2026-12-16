@@ -2,17 +2,18 @@
 
 The daemon is light; what it RUNS is not. It answers the browser from the
 platform's own app — the head agent, the packs, the stores — which lives in
-exanum_core with data the app reads by path (system_packs/, agent-runner/) and
+exanum_core with data the app reads by path (system_packs/) and
 packages installed with --no-deps (see its scripts/dev-install.sh). So this
 does what a developer does, once, in a place the user never has to look at:
 
 1. fetch exanum_core at a ref into $XDG_DATA_HOME/exanum-daemon/platform;
 2. install it with its own script, on the published versions only — which
    also installs this daemon, at `daemon_ref`, into that environment;
-3. install gateway-node's packages, and build the terminal's image if Docker
-   is there and the image is not;
-4. write the configuration (never a key), and link
+3. write the configuration (never a key), and link
    ~/.local/bin/exanum-daemon to the daemon in that environment.
+
+Neither Node.js nor Docker: the terminals, JupyterLab and the containers they
+ran in were removed (exanum_core, documentation/security/remaining-work.md).
 
 Run it again to upgrade: the platform is replaced, the user's data is not.
 """
@@ -29,9 +30,6 @@ from pathlib import Path
 from . import layout
 
 Run = Callable[..., subprocess.CompletedProcess]
-
-SHELL_IMAGE = "bigdft-platform-user:0.1"
-
 
 def _need(tool: str, hint: str) -> str:
     found = shutil.which(tool)
@@ -65,24 +63,6 @@ def install_platform(platform: Path, daemon_ref: str, run: Run) -> None:
            if k not in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "UV_NO_SYNC")}
     run(["./scripts/dev-install.sh"], cwd=platform, check=True,
         env={**env, "EXANUM_PUBLISHED_ONLY": "1", "EXANUM_DAEMON_REF": daemon_ref})
-    _say("→ installing gateway-node (the terminals)")
-    run(["npm", "ci", "--no-audit", "--no-fund"], cwd=platform / "agent-runner" / "gateway-node",
-        check=True)
-
-
-def shell_image(platform: Path, build: bool, run: Run) -> str:
-    if not shutil.which("docker"):
-        return "Docker not found: terminals and web environments will be unavailable."
-    present = run(["docker", "image", "inspect", SHELL_IMAGE],
-                  capture_output=True).returncode == 0
-    if present:
-        return f"terminal image {SHELL_IMAGE}: present"
-    if not build:
-        return (f"terminal image {SHELL_IMAGE} missing: build it with "
-                f"{platform / 'container-image' / 'build.sh'}")
-    _say(f"→ building the terminal image {SHELL_IMAGE}")
-    run([str(platform / "container-image" / "build.sh")], check=True)
-    return f"terminal image {SHELL_IMAGE}: built"
 
 
 def write_user_config(model: str) -> list[str]:
@@ -128,15 +108,13 @@ def link_command(platform: Path, force: bool) -> Path:
 
 
 def setup(*, ref: str, daemon_ref: str, server: str | None, model: str,
-          build_image: bool, force: bool, run: Run = subprocess.run) -> dict:
+          force: bool, run: Run = subprocess.run) -> dict:
     _need("git", "install git")
     _need("uv", "install uv: https://docs.astral.sh/uv/")
-    _need("npm", "install Node.js 20 or later (it runs the terminals' gateway)")
 
     platform = layout.platform_dir()
     fetch_platform(platform, ref, run)
     install_platform(platform, daemon_ref, run)
-    image = shell_image(platform, build_image, run)
 
     previous = {}
     if layout.config_path().is_file():
@@ -146,14 +124,15 @@ def setup(*, ref: str, daemon_ref: str, server: str | None, model: str,
         "platform": str(platform),
         "ref": ref,
         "daemon_ref": daemon_ref,
-        # The service runs with systemd's minimal PATH, which finds neither a
-        # Node.js installed by nvm nor uv: keep the one setup found them with.
+        # The service runs with systemd's minimal PATH, which may not find uv
+        # nor the tools a pack calls: keep the one setup found them with.
         "path": os.environ.get("PATH", ""),
     }
     if server:
         config["server"] = server
-    config.setdefault("docker_ctrl_port", layout.DEFAULT_DOCKER_CTRL_PORT)
-    config.setdefault("gateway_port", layout.DEFAULT_GATEWAY_PORT)
+    # Ports of the runner an earlier setup wrote: nothing reads them any more.
+    config.pop("docker_ctrl_port", None)
+    config.pop("gateway_port", None)
     layout.write_config(config)
     written = write_user_config(model)
     link = link_command(platform, force)
@@ -161,7 +140,6 @@ def setup(*, ref: str, daemon_ref: str, server: str | None, model: str,
     on_path = str(link.parent) in os.environ.get("PATH", "").split(os.pathsep)
     _say("")
     _say(f"installed: {link} -> {platform / '.venv' / 'bin' / 'exanum-daemon'}")
-    _say(image)
     for path in written:
         _say(f"written: {path}")
     if not on_path:

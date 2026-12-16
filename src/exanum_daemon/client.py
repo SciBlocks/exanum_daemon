@@ -3,9 +3,9 @@
 The user's machine cannot be dialled into, so the daemon opens the connection
 (`<server>/daemon/connect`) and keeps it, reconnecting with backoff when it
 drops. It serves exactly one user — the one the server names in its `Hello` —
-and refuses any request frame naming somebody else (thin-server.md §6). A
-browser's WebSocket (a terminal, a JupyterLab kernel) comes as `ws-*` frames and
-is served on the same app, under the same check.
+and refuses any request frame naming somebody else (thin-server.md §6). The
+`ws-*` frames (a browser's WebSocket) are still served on the same app, under
+the same check; the server stopped opening any with the terminals.
 
 One active daemon per user: when the server closes this connection because a
 newer one replaced it, the daemon STOPS instead of reconnecting. Two daemons

@@ -1,10 +1,9 @@
 """`exanum-daemon service install|uninstall`: the daemon as a systemd user service.
 
-The daemon must outlive the terminal it was started from — a calculation, a
-conversation, a terminal in the browser all go through it — so the installed
-form is a user service: started at login, restarted when it fails, stopped
-cleanly (SIGTERM runs the app's shutdown and stops docker-ctrl and the
-gateway). A daemon REPLACED by another of the same user exits 0 and is
+The daemon must outlive the terminal it was started from — a calculation and
+a conversation both go through it — so the installed form is a user service:
+started at login, restarted when it fails, stopped cleanly (SIGTERM runs the
+app's shutdown, which stops the pack panels it started). A daemon REPLACED by another of the same user exits 0 and is
 deliberately not restarted: the newer one is the one the user wants.
 """
 
@@ -41,7 +40,7 @@ def unit_text(executable: Path, config: dict) -> str:
         [Service]
         Type=simple
         ExecStart={executable} run
-        # systemd's own PATH finds neither a Node.js installed by nvm nor uv.
+        # systemd's own PATH may not find uv, nor the tools a pack calls.
         Environment=PATH={path}
         # The model's key, written by the user (0600). Optional.
         EnvironmentFile=-{layout.env_file()}

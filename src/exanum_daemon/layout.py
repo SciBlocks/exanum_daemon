@@ -26,8 +26,6 @@ CONFIG_ENV = "EXANUM_DAEMON_CONFIG"
 CORE_URL = "https://github.com/SciBlocks/exanum_core.git"
 DEFAULT_REF = "thin-server"
 DEFAULT_MODEL = "anthropic/claude-sonnet-5"
-DEFAULT_DOCKER_CTRL_PORT = 9001
-DEFAULT_GATEWAY_PORT = 9000
 
 
 def _xdg(name: str, fallback: str) -> Path:
@@ -85,18 +83,15 @@ def write_config(data: dict) -> Path:
 
 
 def platform_env(config: dict) -> dict[str, str]:
-    """The environment the platform's app and docker-ctrl run with, all absolute.
+    """The environment the platform's app runs with, all absolute.
 
     Every root the platform reads is named here: a root left to its default
     would resolve against whatever directory the service started in.
     """
     platform = Path(config["platform"])
     data = stores_dir()
-    ctrl = f"http://127.0.0.1:{config.get('docker_ctrl_port', DEFAULT_DOCKER_CTRL_PORT)}"
-    gateway = f"http://127.0.0.1:{config.get('gateway_port', DEFAULT_GATEWAY_PORT)}"
-    workspace = data / "workspace"
     env = {
-        "PLATFORM_WORKSPACE_ROOT": workspace,
+        "PLATFORM_WORKSPACE_ROOT": data / "workspace",
         "PLATFORM_PROVENANCE_ROOT": data / "provenance",
         "PLATFORM_OBJECT_ROOT": data / "objects",
         "PLATFORM_CAPSULE_ROOT": data / "capsules",
@@ -108,16 +103,6 @@ def platform_env(config: dict) -> dict[str, str]:
         "PLATFORM_METHODS_ROOT": data / "method_library",
         "PLATFORM_SYSTEM_PACKS_ROOT": platform / "system_packs",
         "PLATFORM_SERVER_CONFIG_PATH": server_config_path(),
-        "PLATFORM_AGENT_RUNNER_URL": ctrl,
-        "PLATFORM_DOCKER_CTRL_URL": ctrl,
-        "PLATFORM_GATEWAY_NODE_URL": gateway,
-        # docker-ctrl: the SAME workspace, which it bind-mounts into the
-        # containers — what lets an agent hand a file to a terminal.
-        "RUNNER_WORKSPACE_ROOT": workspace,
-        "RUNNER_DATA_DIR": data / "runner" / "data",
-        "RUNNER_PROVENANCE_ROOT": data / "runner" / "provenance",
-        "RUNNER_SSH_KEYS_ROOT": data / "runner" / "ssh-keys",
-        "RUNNER_APPTAINER_IMAGES_ROOT": data / "runner" / "apptainer-images",
     }
     return {k: str(v) for k, v in env.items()}
 
